@@ -206,7 +206,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // An entry with no picture has nothing to show; drop it rather than
     // rendering an empty frame.
-    const usable = slides.filter((s) => s && typeof s.image === 'string' && s.image);
+    const usable = slides.filter((s) => s && safeUrl(s.image));
     if (!usable.length) return;
 
     const $slideshow = document.getElementById('slideshow');
@@ -227,7 +227,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       const $art = document.createElement('img');
       $art.className = 'art';
-      $art.src = slide.image;
+      $art.src = safeUrl(slide.image);
       $art.alt = slide.alt || '';
       $slide.appendChild($art);
 
@@ -240,15 +240,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (hoverSrc) {
         const $hover = document.createElement('img');
         $hover.className = slide.pinkHover ? 'art-hover pink' : 'art-hover';
-        $hover.src = hoverSrc;
+        $hover.src = safeUrl(hoverSrc);
         $hover.alt = '';
         $hover.setAttribute('aria-hidden', 'true');
         $slide.appendChild($hover);
       }
 
-      if (slide.link) {
+      const slideHref = safeUrl(slide.link);
+      if (slideHref) {
         $slide.addEventListener('click', () => {
-          window.open(slide.link, '_blank', 'noopener');
+          window.open(slideHref, '_blank', 'noopener');
         });
       } else if (slide.sound === 'rareroom') {
         $slide.addEventListener('click', playRareroom);
@@ -481,6 +482,30 @@ function removeCurtainAfterImagesLoad() {
     new Promise((res) => setTimeout(res, 8000)),
   ]).then(lift);
 }
+/* Everything in the bucket file is a URL somebody typed, and every one of them
+   ends up in an href, a src, or window.open. Nothing but http(s) is allowed
+   through: a `javascript:` URL in an href runs on click, and `data:` can carry
+   a whole page.
+
+   Nobody but a signed-in editor can write that file, so this is not plugging a
+   hole that is open today - it is making sure a stolen editor password stays a
+   defacement and does not become script running on everyone who visits.
+
+   Relative paths still work: they resolve against the page, which is http(s).
+   An unusable value comes back as '' so the caller can drop the element
+   rather than render a dead one. */
+function safeUrl(value) {
+  if (typeof value !== 'string') return '';
+  const raw = value.trim();
+  if (!raw) return '';
+  try {
+    const { protocol } = new URL(raw, window.location.href);
+    return protocol === 'https:' || protocol === 'http:' ? raw : '';
+  } catch {
+    return '';
+  }
+}
+
 async function fetchLinkData() {
   const S3_URL =
     'https://rareroom-bucket.s3.us-east-2.amazonaws.com/pollish/data.json';
@@ -506,29 +531,51 @@ const MIN_YOUTUBE_PREVIEWS = 2;
    link, a share link, or an already-embeddable one. Only /embed/ URLs can go
    in an iframe, so pull the video id out and rebuild the link around it,
    keeping any query params (start time, si, ...) that came with it. */
+/* The only hosts whose pages may be framed here. An <iframe src> is a whole
+   document running in the page, so unlike the href guard this is a allowlist
+   rather than a scheme check: anything that is not recognisably a YouTube
+   video comes back as '' and the slot renders as "soon" instead. */
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+  'youtu.be',
+  'www.youtu.be',
+]);
+
+/* A YouTube id is 11 characters of [A-Za-z0-9_-]; checking that stops a path
+   segment like "../something" being pasted into the embed URL. */
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+
 function toYoutubeEmbedUrl(link) {
   let url;
   try {
-    url = new URL(link);
+    url = new URL(String(link ?? '').trim());
   } catch {
-    return link;
+    return '';
   }
 
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+  if (!YOUTUBE_HOSTS.has(url.hostname)) return '';
+
   let id = null;
-  if (url.hostname === 'youtu.be') {
+  if (url.hostname.endsWith('youtu.be')) {
     id = url.pathname.slice(1);
   } else if (url.pathname === '/watch') {
     id = url.searchParams.get('v');
     url.searchParams.delete('v');
   } else if (url.pathname.startsWith('/shorts/')) {
     id = url.pathname.slice('/shorts/'.length);
+  } else if (url.pathname.startsWith('/embed/')) {
+    // Already an embed link, which is what the old bucket entries carried.
+    id = url.pathname.slice('/embed/'.length);
   } else {
-    return link;
+    return '';
   }
 
-  if (!id) {
-    return link;
-  }
+  if (!YOUTUBE_ID.test(id || '')) return '';
 
   return `https://www.youtube.com/embed/${id}${url.search}`;
 }
@@ -541,9 +588,10 @@ function loadYoutubePreviews() {
     const $videoContainer = document.createElement('div');
     $videoContainer.classList.add('video-container');
 
-    if (links[i]) {
+    const embed = toYoutubeEmbedUrl(links[i]);
+    if (embed) {
       const $iframe = document.createElement('iframe');
-      $iframe.src = toYoutubeEmbedUrl(links[i]);
+      $iframe.src = embed;
       $iframe.allowFullscreen = true;
       $videoContainer.appendChild($iframe);
     } else {
@@ -561,7 +609,12 @@ function setNavLinks() {
       link: linkData.listen,
     },
   ].forEach(({ $a, link }) => {
-    $a.href = link;
+    const href = safeUrl(link);
+    if (!href) {
+      $a.removeAttribute('href');
+      return;
+    }
+    $a.href = href;
     $a.target = '_blank';
     $a.rel = 'noopener noreferrer';
   });
@@ -588,9 +641,9 @@ function setSocialLinks() {
     const $social = $$socials.find(($social) =>
       $social.classList.contains(social)
     );
-    const href = socialLinks[social];
+    const href = safeUrl(socialLinks[social]);
 
-    if (social === undefined || href === '' || href === undefined) {
+    if (social === undefined || !href || $social === undefined) {
       continue;
     }
 
