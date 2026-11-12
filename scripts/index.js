@@ -1,6 +1,8 @@
 // Elements
 const $main = document.querySelector('main');
-const $$slides = Array.from(document.querySelectorAll('.slide'));
+/* Rebuilt by applySlides() when the bucket carries a slide list, so `let`.
+   Until then these are the two in the markup, bound below exactly as before. */
+let $$slides = Array.from(document.querySelectorAll('.slide'));
 /* Looked up by class, not by index - the slides get reordered from time to
    time and only this one carries a sound. */
 const $rareroomSlide = document.querySelector('.slide.rareroom');
@@ -41,9 +43,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   (async () => {
     await fetchLinkData();
+    applySlides();
     loadYoutubePreviews();
     setNavLinks();
     setSocialLinks();
+    /* After applySlides, so the curtain waits on the art that is actually going
+       to be on screen rather than on the markup copies it just replaced. */
+    removeCurtainAfterImagesLoad();
   })();
 
   const square = document.getElementById('square');
@@ -182,7 +188,72 @@ document.addEventListener('DOMContentLoaded', async () => {
     event.preventDefault();
     scrollToVideos();
   });
-  removeCurtainAfterImagesLoad();
+
+  /* ---------------------------------------------------------------------- */
+
+  /* The slideshow, when the bucket says what it should be.
+
+     The two slides in index.html stay the fallback: if the file carries no
+     `slides` (or the fetch failed, or every entry is unusable) nothing here
+     runs and the page behaves exactly as it did before this existed. Only a
+     real list replaces them.
+
+     Lives inside DOMContentLoaded because a slide's click may need
+     playRareroom, which is a closure over `square` and the audio graph. */
+  function applySlides() {
+    const slides = Array.isArray(linkData.slides) ? linkData.slides : null;
+    if (!slides || !slides.length) return;
+
+    // An entry with no picture has nothing to show; drop it rather than
+    // rendering an empty frame.
+    const usable = slides.filter((s) => s && typeof s.image === 'string' && s.image);
+    if (!usable.length) return;
+
+    const $slideshow = document.getElementById('slideshow');
+    if (!$slideshow) return;
+
+    $$slides.forEach(($slide) => $slide.remove());
+
+    $$slides = usable.map((slide, i) => {
+      const $slide = document.createElement('div');
+      $slide.className = 'slide pink-swap';
+      // The hover crossfade needs a second image. Without one the slide
+      // deepens its own shadow instead, the way the RAREROOM mark always has.
+      if (!slide.hover) $slide.classList.add('no-hover');
+      if (i === 0) $slide.classList.add('active');
+      // Carried in the data, not editable in the hub: the album art has always
+      // sat a notch bigger than the rest and reordering should not lose that.
+      if (slide.scale) $slide.style.scale = String(slide.scale);
+
+      const $art = document.createElement('img');
+      $art.className = 'art';
+      $art.src = slide.image;
+      $art.alt = slide.alt || '';
+      $slide.appendChild($art);
+
+      if (slide.hover) {
+        const $hover = document.createElement('img');
+        $hover.className = 'art-hover';
+        $hover.src = slide.hover;
+        $hover.alt = '';
+        $hover.setAttribute('aria-hidden', 'true');
+        $slide.appendChild($hover);
+      }
+
+      if (slide.link) {
+        $slide.addEventListener('click', () => {
+          window.open(slide.link, '_blank', 'noopener');
+        });
+      } else if (slide.sound === 'rareroom') {
+        $slide.addEventListener('click', playRareroom);
+      }
+
+      $slideshow.appendChild($slide);
+      return $slide;
+    });
+
+    index = 0;
+  }
 });
 function playBuffer(buffer) {
   if (!buffer) return;
@@ -382,17 +453,27 @@ $countrySelect.addEventListener('change', () => {
 function removeCurtainAfterImagesLoad() {
   const $$images = [...document.querySelectorAll('img')];
 
+  /* Resolve on error as well as on load. Slide art now comes from the bucket,
+     where a since-deleted file answers 404 - and a 404 fires `error`, never
+     `onload`, which would have left the curtain down over a working page.
+     The timeout is the same guarantee for an image that simply never answers. */
   const proms = $$images.map(($image) => {
     if ($image.complete) {
-      return new Promise((res) => res());
-    } else {
-      return new Promise((res) => ($image.onload = () => res()));
+      return Promise.resolve();
     }
+    return new Promise((res) => {
+      $image.addEventListener('load', res, { once: true });
+      $image.addEventListener('error', res, { once: true });
+    });
   });
 
-  Promise.all(proms).then((_) => {
+  const lift = () =>
     document.getElementById('curtain').classList.remove('active');
-  });
+
+  Promise.race([
+    Promise.all(proms),
+    new Promise((res) => setTimeout(res, 8000)),
+  ]).then(lift);
 }
 async function fetchLinkData() {
   const S3_URL =
