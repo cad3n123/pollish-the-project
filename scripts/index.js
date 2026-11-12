@@ -219,7 +219,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       $slide.className = 'slide pink-swap';
       // The hover crossfade needs a second image. Without one the slide
       // deepens its own shadow instead, the way the RAREROOM mark always has.
-      if (!slide.hover) $slide.classList.add('no-hover');
+      if (!slide.hover && !slide.pinkHover) $slide.classList.add('no-hover');
       if (i === 0) $slide.classList.add('active');
       // Carried in the data, not editable in the hub: the album art has always
       // sat a notch bigger than the rest and reordering should not lose that.
@@ -231,10 +231,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       $art.alt = slide.alt || '';
       $slide.appendChild($art);
 
-      if (slide.hover) {
+      /* Two ways to get a hover copy. `pinkHover` is the usual one: the same
+         picture again, tinted by the duotone filter in index.html, so the hub
+         uploads one file and the pink can never drift from the base. `hover` is
+         the older way, a second uploaded picture, kept working for slides that
+         carry hand-made art. */
+      const hoverSrc = slide.pinkHover ? slide.image : slide.hover;
+      if (hoverSrc) {
         const $hover = document.createElement('img');
-        $hover.className = 'art-hover';
-        $hover.src = slide.hover;
+        $hover.className = slide.pinkHover ? 'art-hover pink' : 'art-hover';
+        $hover.src = hoverSrc;
         $hover.alt = '';
         $hover.setAttribute('aria-hidden', 'true');
         $slide.appendChild($hover);

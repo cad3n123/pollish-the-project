@@ -108,6 +108,28 @@
 
     <img id='background' src='./images/background.png' alt='background'>
     <div id='top-padding'></div>
+    <!-- The pink hover, as a filter rather than a second picture.
+
+         The slide art is black and white, and its pink copy is a straight
+         gradient map: black lands on #EF60A2, white stays white, everything
+         between on the line through them. Measured off the hand-made
+         ayhp_album_art_hover.jpg, which this reproduces to within about 3/255,
+         so a slide set from the hub needs one upload instead of two and the
+         two copies can never drift apart.
+
+         sRGB interpolation is not optional: the default is linearRGB, which
+         washes the pink out. -->
+    <svg width='0' height='0' aria-hidden='true' focusable='false'
+         style='position:absolute'>
+        <filter id='pink-duotone' color-interpolation-filters='sRGB'>
+            <feColorMatrix type='saturate' values='0' />
+            <feComponentTransfer>
+                <feFuncR type='linear' slope='0.063' intercept='0.937' />
+                <feFuncG type='linear' slope='0.624' intercept='0.376' />
+                <feFuncB type='linear' slope='0.365' intercept='0.635' />
+            </feComponentTransfer>
+        </filter>
+    </svg>
     <div id='slideshow'>
         <div id='square'><img src='./images/square.png' alt='slide-square'>
             <button id='prev' class='arrow' aria-label='Previous slide'><img src='./images/forward-arrow.png'

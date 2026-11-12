@@ -159,6 +159,16 @@ body {
     filter: drop-shadow(0.1rem 0.2rem 0.35rem rgba(0, 0, 0, 0.45));
 }
 
+/* The pink copy, made from the base picture rather than uploaded alongside it.
+   The drop-shadow has to be repeated: `filter` is one property, so naming the
+   duotone here would otherwise drop the shadow this slide shares with the
+   rest. Everything else - the crossfade, the stacking - is the .pink-swap
+   rules already below, untouched. */
+#slideshow .slide > .art-hover.pink {
+    filter: url(#pink-duotone)
+        drop-shadow(0.1rem 0.2rem 0.35rem rgba(0, 0, 0, 0.45));
+}
+
 /* The other slides deepen their shadow on hover for free: the hover copy fades
    in over the base and the two identical drop-shadows composite. A slide with
    no hover copy darkens its one shadow by hand to the same weight (two 0.45
