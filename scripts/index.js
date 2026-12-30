@@ -38,6 +38,10 @@ let linkData = [];
 
 document.documentElement.classList.replace('no-js', 'js');
 
+/* The year in the markup is only a fallback for when this doesn't run. */
+document.getElementById('copyright-year').textContent =
+  new Date().getFullYear();
+
 document.addEventListener('DOMContentLoaded', async () => {
   setCountryList();
 
